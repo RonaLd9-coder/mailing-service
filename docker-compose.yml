@@ -1,0 +1,127 @@
+name: mailing-service
+
+x-backend-env: &backend-env
+  DATABASE_URL: postgresql://mailing:${DB_PASSWORD}@db:5432/mailing
+  REDIS_URL: redis://redis:6379
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: mailing
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: mailing
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mailing -d mailing"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  migrate:
+    build: ./backend
+    command: ["sh", "-c", "npx prisma migrate deploy && npx prisma db seed"]
+    env_file: .env
+    environment:
+      <<: *backend-env
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    build: ./backend
+    command: ["node", "dist/server.js"]
+    env_file: .env
+    environment:
+      <<: *backend-env
+    volumes:
+      - uploads:/app/uploads
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://localhost:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
+  worker:
+    build: ./backend
+    command: ["node", "dist/worker.js"]
+    env_file: .env
+    environment:
+      <<: *backend-env
+    volumes:
+      - uploads:/app/uploads
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  web:
+    build: ./frontend
+    ports:
+      - "8080:80"
+    depends_on:
+      api:
+        condition: service_healthy
+
+  mailpit:
+    image: axllent/mailpit
+    profiles: ["dev"]
+    ports:
+      - "8025:8025"
+
+  # Base jetable pour les tests d'intégration (npm run test:db). Données en mémoire.
+  db-test:
+    image: postgres:16
+    profiles: ["test"]
+    environment:
+      POSTGRES_USER: test
+      POSTGRES_PASSWORD: test
+      POSTGRES_DB: test
+    ports:
+      - "127.0.0.1:55432:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U test -d test"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+
+  # Redis isolé et exposé uniquement en loopback pour les tests BullMQ lancés depuis l'hôte.
+  redis-test:
+    image: redis:7
+    profiles: ["test"]
+    ports:
+      - "127.0.0.1:56379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  pgdata:
+  uploads:

@@ -1,0 +1,49 @@
+/* Fond gris clair derrière les cartes, comme les tableaux de bord SaaS. */
+.app-main {
+  background: var(--mantine-color-gray-0);
+  min-height: 100vh;
+}
+
+[data-mantine-color-scheme='dark'] .app-main {
+  background: var(--mantine-color-dark-8);
+}
+
+.auth-background {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--mantine-spacing-md);
+  background: linear-gradient(135deg, var(--mantine-color-indigo-0), var(--mantine-color-gray-0));
+}
+
+[data-mantine-color-scheme='dark'] .auth-background {
+  background: linear-gradient(135deg, var(--mantine-color-dark-8), var(--mantine-color-dark-7));
+}
+
+.brand-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--mantine-radius-md);
+  background: var(--mantine-color-indigo-6);
+  color: white;
+}
+
+/* Zone d'édition Tiptap dans le formulaire de composition. */
+.mailing-message-editor .tiptap {
+  min-height: 260px;
+  padding: var(--mantine-spacing-md);
+  outline: none;
+}
+
+.mailing-message-editor .tiptap p {
+  margin: 0 0 var(--mantine-spacing-xs);
+}
+
+.mailing-message-editor .tiptap a {
+  color: var(--mantine-color-blue-6);
+  text-decoration: underline;
+}

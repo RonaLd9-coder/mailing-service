@@ -1,0 +1,424 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum RoleCode {
+  ADMIN
+  ADMINISTRATION
+  PROFESSEUR
+  ELEVE
+}
+
+enum UserStatus {
+  INVITED
+  ACTIVE
+  DISABLED
+}
+
+enum MessageStatus {
+  DRAFT
+  PENDING_VALIDATION
+  CHANGES_REQUESTED
+  REJECTED
+  EXPIRED
+  PENDING_QUOTA
+  SENDING
+  SENT
+  FAILED
+}
+
+enum ValidationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CHANGES_REQUESTED
+  EXPIRED
+}
+
+enum RecipientType {
+  TO
+  CC
+  BCC
+}
+
+enum EmailStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+enum Box {
+  INBOX
+  SENT
+  DRAFTS
+}
+
+enum BanKind {
+  MANUAL
+  AUTO
+}
+
+enum FilterKind {
+  WORD
+  REGEX
+}
+
+enum QuotaReservationState {
+  CONSUMED
+  RELEASED
+}
+
+enum NotificationType {
+  MESSAGE_RECEIVED
+  MESSAGE_APPROVED
+  MESSAGE_REJECTED
+  CHANGES_REQUESTED
+  MESSAGE_EXPIRED
+  QUOTA_REACHED
+  MESSAGE_RELEASED
+  SEND_FAILED
+  BANNED
+  UNBANNED
+  VALIDATION_TO_REVIEW
+}
+
+model User {
+  id              String     @id @default(uuid()) @db.Uuid
+  email           String     @unique
+  passwordHash    String?
+  firstName       String
+  lastName        String
+  status          UserStatus @default(INVITED)
+  emailVerifiedAt DateTime?
+  signature       String?
+  lastLoginAt     DateTime?
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  roles               UserRole[]
+  tags                UserTag[]
+  invitations         Invitation[]
+  refreshTokens       RefreshToken[]
+  sentMessages        Message[]           @relation("MessageSender")
+  receivedMessages    MessageRecipient[]
+  mailboxEntries      MailboxEntry[]
+  folders             Folder[]
+  reviewedValidations ValidationRequest[] @relation("ValidationReviewer")
+  quotaPolicy         QuotaPolicy?
+  quotaUsages         QuotaUsage[]
+  quotaReservations   QuotaReservation[]
+  bans                Ban[]
+  notifications       Notification[]
+  auditLogs           AuditLog[]
+
+  @@index([status])
+}
+
+model Role {
+  id                 String   @id @default(uuid()) @db.Uuid
+  code               RoleCode @unique
+  label              String
+  requiresValidation Boolean  @default(false)
+  canSendToGroups    Boolean  @default(false)
+
+  users       UserRole[]
+  tags        Tag[]
+  sendFrom    SendRule[]   @relation("SendFrom")
+  sendTo      SendRule[]   @relation("SendTo")
+  quotaPolicy QuotaPolicy?
+}
+
+model UserRole {
+  userId String @db.Uuid
+  roleId String @db.Uuid
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role   Role   @relation(fields: [roleId], references: [id])
+
+  @@id([userId, roleId])
+}
+
+model SendRule {
+  fromRoleId String @db.Uuid
+  toRoleId   String @db.Uuid
+  fromRole   Role   @relation("SendFrom", fields: [fromRoleId], references: [id])
+  toRole     Role   @relation("SendTo", fields: [toRoleId], references: [id])
+
+  @@id([fromRoleId, toRoleId])
+}
+
+model Tag {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String
+  description String?
+  roleId      String   @db.Uuid
+  createdById String?  @db.Uuid // référence logique, sans clé étrangère
+  createdAt   DateTime @default(now())
+
+  role       Role               @relation(fields: [roleId], references: [id])
+  users      UserTag[]
+  recipients MessageRecipient[]
+
+  @@unique([roleId, name])
+}
+
+model UserTag {
+  userId String @db.Uuid
+  tagId  String @db.Uuid
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tag    Tag    @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([userId, tagId])
+}
+
+model Invitation {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String    @db.Uuid
+  tokenHash   String    @unique
+  expiresAt   DateTime
+  usedAt      DateTime?
+  createdById String?   @db.Uuid
+  createdAt   DateTime  @default(now())
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  userAgent String?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Conversation {
+  id        String    @id @default(uuid()) @db.Uuid
+  subject   String
+  createdAt DateTime  @default(now())
+  messages  Message[]
+}
+
+model Message {
+  id              String        @id @default(uuid()) @db.Uuid
+  conversationId  String        @db.Uuid
+  senderId        String        @db.Uuid
+  parentMessageId String?       @db.Uuid
+  subject         String
+  bodyHtml        String        @db.Text
+  bodyText        String        @db.Text
+  contentHash     String? // empreinte pour détecter les doublons (RG19)
+  // Destinataires saisis d'un brouillon (utilisateurs et étiquettes, non développés) : { to, cc, bcc }. Null une fois envoyé.
+  draftTargets    Json?
+  status          MessageStatus @default(DRAFT)
+  isAnnouncement  Boolean       @default(false)
+  expiresAt       DateTime?
+  sentAt          DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  // colonne searchVector tsvector + index GIN : migration SQL manuelle
+
+  conversation   Conversation        @relation(fields: [conversationId], references: [id])
+  sender         User                @relation("MessageSender", fields: [senderId], references: [id])
+  parent         Message?            @relation("MessageReplies", fields: [parentMessageId], references: [id])
+  replies        Message[]           @relation("MessageReplies")
+  recipients     MessageRecipient[]
+  attachments    Attachment[]
+  validations    ValidationRequest[]
+  quotaReservation QuotaReservation?
+  mailboxEntries MailboxEntry[]
+
+  @@index([senderId, status])
+  @@index([status, createdAt])
+  @@index([conversationId])
+  @@index([senderId, contentHash, createdAt])
+}
+
+model MessageRecipient {
+  id          String        @id @default(uuid()) @db.Uuid
+  messageId   String        @db.Uuid
+  recipientId String        @db.Uuid
+  type        RecipientType @default(TO)
+  viaTagId    String?       @db.Uuid
+  emailStatus EmailStatus   @default(PENDING)
+  emailSentAt DateTime?
+  attempts    Int           @default(0)
+  lastError   String?
+
+  message   Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  recipient User    @relation(fields: [recipientId], references: [id])
+  viaTag    Tag?    @relation(fields: [viaTagId], references: [id])
+
+  @@unique([messageId, recipientId])
+  @@index([recipientId])
+}
+
+model MailboxEntry {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  messageId String    @db.Uuid
+  box       Box
+  folderId  String?   @db.Uuid
+  isStarred Boolean   @default(false)
+  readAt    DateTime?
+  trashedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  folder  Folder? @relation(fields: [folderId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, messageId])
+  @@index([userId, box, trashedAt, createdAt])
+}
+
+model Folder {
+  id      String         @id @default(uuid()) @db.Uuid
+  userId  String         @db.Uuid
+  name    String
+  user    User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  entries MailboxEntry[]
+
+  @@unique([userId, name])
+}
+
+model Attachment {
+  id          String   @id @default(uuid()) @db.Uuid
+  messageId   String   @db.Uuid
+  fileName    String
+  mimeType    String
+  sizeBytes   Int
+  storagePath String
+  createdAt   DateTime @default(now())
+  message     Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+}
+
+model ValidationRequest {
+  id                String           @id @default(uuid()) @db.Uuid
+  messageId         String           @db.Uuid
+  status            ValidationStatus @default(PENDING)
+  autoFilterPassed  Boolean
+  autoFilterReasons Json?
+  reviewerId        String?          @db.Uuid
+  decisionReason    String?
+  requestedAt       DateTime         @default(now())
+  decidedAt         DateTime?
+  expiresAt         DateTime
+
+  message  Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  reviewer User?   @relation("ValidationReviewer", fields: [reviewerId], references: [id])
+
+  @@index([status, expiresAt])
+}
+
+model FilterRule {
+  id          String     @id @default(uuid()) @db.Uuid
+  pattern     String
+  kind        FilterKind
+  isActive    Boolean    @default(true)
+  createdById String?    @db.Uuid
+  createdAt   DateTime   @default(now())
+}
+
+model QuotaPolicy {
+  id                  String  @id @default(uuid()) @db.Uuid
+  roleId              String? @unique @db.Uuid
+  userId              String? @unique @db.Uuid
+  maxMessagesPerDay   Int
+  maxRecipientsPerDay Int
+  // CHECK ((roleId IS NULL) <> (userId IS NULL)) : migration SQL manuelle
+
+  role Role? @relation(fields: [roleId], references: [id])
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model QuotaUsage {
+  id             String   @id @default(uuid()) @db.Uuid
+  userId         String   @db.Uuid
+  day            DateTime @db.Date
+  messageCount   Int      @default(0)
+  recipientCount Int      @default(0)
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, day])
+}
+
+model Ban {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String    @db.Uuid
+  kind        BanKind
+  reason      String?
+  startsAt    DateTime  @default(now())
+  endsAt      DateTime
+  liftedAt    DateTime?
+  createdById String?   @db.Uuid
+  liftedById  String?   @db.Uuid
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, endsAt])
+}
+
+model Notification {
+  id          String           @id @default(uuid()) @db.Uuid
+  userId      String           @db.Uuid
+  type        NotificationType
+  title       String
+  body        String?
+  data        Json?
+  readAt      DateTime?
+  emailSentAt DateTime?
+  createdAt   DateTime         @default(now())
+  user        User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt, createdAt])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  actorId    String?  @db.Uuid
+  action     String
+  entityType String
+  entityId   String?
+  metadata   Json?
+  ip         String?
+  createdAt  DateTime @default(now())
+  actor      User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([actorId, createdAt])
+  @@index([action, createdAt])
+}
+
+model SystemSetting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}
+
+
+model QuotaReservation {
+  id             String   @id @default(uuid()) @db.Uuid
+  messageId      String   @unique @db.Uuid
+  userId         String   @db.Uuid
+  day            DateTime @db.Date
+  recipientCount Int
+  state          QuotaReservationState @default(CONSUMED)
+  createdAt      DateTime @default(now())
+  releasedAt     DateTime?
+  message        Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId, day])
+  @@index([state, day])
+}
+
+model GlobalQuotaUsage {
+  day            DateTime @id @db.Date
+  recipientCount Int      @default(0)
+  updatedAt      DateTime @updatedAt
+}

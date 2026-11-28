@@ -1,0 +1,13 @@
+import { apiRequest } from './client';
+export interface Statistics { users: number; activeUsers: number; messages: number; sentMessages: number; pendingMessages: number; failedMessages: number; notificationsLast30Days: number; auditEventsLast30Days: number; usersByStatus: Array<{status:string;count:number}>; messagesLast30DaysByStatus: Array<{status:string;count:number}>; }
+export interface AuditItem { id:string; actorId:string|null; action:string; entityType:string; entityId:string|null; metadata:unknown; ip:string|null; createdAt:string; actor:{id:string;firstName:string;lastName:string;email:string}|null; }
+export interface AdminMessage { id:string; subject:string; isAnnouncement:boolean; status:string; createdAt:string; sentAt:string|null; sender:{id:string;email:string;firstName:string;lastName:string}; _count:{recipients:number}; }
+export function getStatistics():Promise<Statistics>{return apiRequest('/admin/statistics');}
+export function listAudit(page=1,action=''):Promise<{items:AuditItem[];total:number;page:number;pageSize:number}>{const p=new URLSearchParams({page:String(page),pageSize:'25'});if(action)p.set('action',action);return apiRequest(`/admin/audit?${p}`);}
+export function getSettings():Promise<{settings:Record<string,unknown>}>{return apiRequest('/admin/settings');}
+export function updateSettings(settings:Record<string,number>):Promise<{settings:Record<string,unknown>}>{return apiRequest('/admin/settings',{method:'PATCH',json:settings});}
+export function listAdminMessages(page=1,q=''):Promise<{items:AdminMessage[];total:number;page:number;pageSize:number}>{const p=new URLSearchParams({page:String(page),pageSize:'20'});if(q)p.set('q',q);return apiRequest(`/admin/messages?${p}`);}
+export interface AdminMessageDetail { id:string; subject:string; bodyText:string; bodyHtml:string; status:string; createdAt:string; sentAt:string|null; sender:{id:string;email:string;firstName:string;lastName:string}; recipients:Array<{type:string;recipient:{id:string;email:string;firstName:string;lastName:string}}> ; attachments:Array<{id:string;fileName:string;mimeType:string;sizeBytes:number}>; }
+export function getAdminMessage(id:string):Promise<{message:AdminMessageDetail}>{return apiRequest(`/admin/messages/${encodeURIComponent(id)}`);}
+export function publishAnnouncement(input:{subject:string;bodyHtml:string;to:Array<{tagId:string}>;cc:never[];bcc:never[]}):Promise<{message:{id:string};recipientCount:number}>{return apiRequest('/announcements',{method:'POST',json:input});}
+export function updateMySignature(signature:string):Promise<{profile:{id:string;signature:string|null}}>{return apiRequest('/me/profile',{method:'PATCH',json:{signature}});}

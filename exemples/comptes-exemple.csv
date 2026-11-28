@@ -1,0 +1,7 @@
+email;prenom;nom;roles
+awa.diallo@exemple.com;Awa;Diallo;ELEVE
+moussa.ba@exemple.com;Moussa;Ba;ELEVE
+fatou.sow@exemple.com;Fatou;Sow;PROFESSEUR
+ibrahima.fall@exemple.com;Ibrahima;Fall;ELEVE|PROFESSEUR
+ligne-invalide;Test;Erreur;ELEVE
+awa.diallo@exemple.com;Awa;Doublon;ELEVE

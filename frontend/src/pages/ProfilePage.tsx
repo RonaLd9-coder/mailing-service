@@ -1,0 +1,8 @@
+import { useEffect, useState } from 'react';
+import { Button, Card, Stack, Text, Textarea } from '@mantine/core';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { apiRequest } from '../api/client';
+import { updateMySignature } from '../api/admin';
+import { PageHeader } from '../components/common/PageHeader';
+import { notifications } from '@mantine/notifications';
+export function ProfilePage(){const q=useQuery({queryKey:['me','profile'],queryFn:()=>apiRequest<{user:{id:string;email:string;firstName:string;lastName:string;signature:string|null}}>('/me/profile')});const [signature,setSignature]=useState('');useEffect(()=>{if(q.data)setSignature(q.data.user.signature??'');},[q.data]);const save=useMutation({mutationFn:()=>updateMySignature(signature),onSuccess:()=>notifications.show({title:'Profil enregistré',message:'Votre signature a été mise à jour.',color:'green'}),onError:()=>notifications.show({title:'Erreur',message:'Impossible d’enregistrer votre signature.',color:'red'})});return <Stack gap="lg"><PageHeader title="Mon profil" description="Gérez votre signature qui pourra être ajoutée à vos messages."/>{q.isError?<Text c="red">Impossible de charger le profil.</Text>:<Card withBorder><Stack><Text fw={600}>{q.data?.user.firstName} {q.data?.user.lastName}</Text><Text size="sm" c="dimmed">{q.data?.user.email}</Text><Textarea label="Signature" description="2 000 caractères maximum. HTML non autorisé dans ce champ." minRows={5} maxLength={2000} value={signature} onChange={e=>setSignature(e.currentTarget.value)}/><Button loading={save.isPending} onClick={()=>save.mutate()}>Enregistrer ma signature</Button></Stack></Card>}</Stack>;}
